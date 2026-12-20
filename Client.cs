@@ -49,7 +49,7 @@ partial class Client:Form{
   DragEnter+=(o,e)=>e.Effect=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
   DragDrop+=async(o,e)=>{string p=((string[])e.Data.GetData(DataFormats.FileDrop))[0];await LoadPath(Directory.Exists(p)?p:Path.GetDirectoryName(p));};
   timer.Tick+=(o,e)=>{if(dirty&&Flush()&&(s.State>=0||s.Category>=0||s.Errors)){var first=rows.Skip(top).FirstOrDefault();Filter(false);top=Math.Max(0,rows.IndexOf(first));LoadIcons();Invalidate();}if(message!=""&&DateTime.Now>=until){message="";Invalidate();}};timer.Start();
-  FormClosing+=(o,e)=>{if(!Flush(true)){e.Cancel=true;return;}closed=true;batch++;view++;iconGen++;timer.Stop();ClearImages();};
+  FormClosing+=(o,e)=>{if(reporting!=null){reporting.Cancel();e.Cancel=true;return;}if(!Flush(true)){e.Cancel=true;return;}closed=true;batch++;view++;iconGen++;timer.Stop();ClearImages();};
   FormClosed+=(o,e)=>{foreach(var f in fonts.Values)f.Dispose();tips.Dispose();};
  }
  async Task Start(string path){
@@ -139,7 +139,7 @@ partial class Client:Form{
   var b=await Decode(cur,p,0,()=>!closed&&view==id);
   if(b==null)return;
   original=b;p.W=b.Width;p.H=b.Height;p.Error="";
-  if(!p.Seen){Edit();p.Seen=true;}Invalidate();
+  if(!p.Seen){dirty=true;p.Seen=true;}Invalidate();
  }
  void Open(int i){big=OpenPhoto(i);}
  void StepEvent(int n){int i=rows.IndexOf(cur)+n;if(i>=0&&i<rows.Count)SelectEntry(rows[i]);else Toast("已到事件边界");}
@@ -147,10 +147,10 @@ partial class Client:Form{
   if(cur==null||busy)return;
   if(state==3){
    if(cur.Pics.Count==0){Toast("空目录只能待复核");return;}
-   int i=cur.Pics.FindIndex(p=>!p.Seen||p.Error!="");
-   if(i>=0){Open(i);Toast("请先检查第 "+(i+1)+" 张照片");return;}
-   if(cur.Cat<0){Toast("请选择无读分类");return;}
-   if(cur.Evidence()==""){Toast("请标记至少一张证据照片");return;}
+   if(cur.Cat<0){Toast("请为包裹选择一个无读原因");return;}
+   if(cur.Typical==""){Toast("请点击照片右上角的 ☆ 选一张典型照片");return;}
+   if(!images.IsCompleted){Toast("正在加载缩略图，请稍后完成");return;}
+   if(cur.Pics.Any(p=>p.Error!="")){Toast("有照片读取失败，请按 F5 重试或标为待复核");return;}
    if(cur.Cat==3&&(string.IsNullOrWhiteSpace(cur.Note)||cur.Tags.Count==0)){Toast("请选择现象并填写分析备注");return;}
   }
   if(state==2)cur.Review();cur.State=state;dirty=true;
@@ -159,7 +159,18 @@ partial class Client:Form{
   var next=rows.Skip(pos+1).Concat(rows.Take(Math.Max(0,pos))).FirstOrDefault(e=>e.State<2&&e!=prev);
   Filter(false);SelectEntry(next??(rows.Contains(prev)?prev:rows.FirstOrDefault()));Toast(States[state]+(next==null?"，当前范围没有其他未处理事件":"，已切换至下一件"));
  }
- void Star(int i){if(cur.Cat==2){Toast("未见码时自动关联全部照片");return;}Edit();var p=cur.Pics[i];p.Star=!p.Star;}
+ void Star(int i){
+  var p=cur.Pics[i];
+  if(p.Error!=""||(!thumbs.ContainsKey(p)&&!(single&&i==index&&original!=null))){Toast("请在照片加载成功后再选择");return;}
+  Edit();index=i;cur.Typical=cur.Typical==p.Name?"":p.Name;
+  if(cur.Typical=="")cur.Featured=false;
+ }
+ void ToggleFeatured(){
+  if(cur==null||cur.Typical==""){Toast("请先选定一张典型照片");return;}
+  cur.Featured=!cur.Featured;dirty=true;
+  if(Flush())Toast(cur.Featured?"已选入报告，精简版优先展示":"已取消精选，仍可被自动抽取");
+  Invalidate();
+ }
  void Zoom(float factor,float x,float y){
   if(!single){Open(index);return;}
   float before=zoom;zoom=Math.Max(.08f,Math.Min(48,zoom*factor));x-=area.X+area.Width/2;y-=area.Y+area.Height/2;
@@ -219,9 +230,10 @@ partial class Client:Form{
   g.DrawIcon(Icon,new Rectangle(15,12,35,35));T("ScanInsight",new Rectangle(54,0,155,58),fg,21,true);
   Btn("无读分析",new Rectangle(219,12,100,35),()=>{stats=false;Invalidate();},!stats,"",true,15);
   Btn("统计概览",new Rectangle(332,12,100,35),()=>{stats=true;Invalidate();},stats,"",true,15);
-  Btn("打开目录",new Rectangle(W-346,12,102,35),Browse,false,"Ctrl + O　也可拖入文件夹");
-  Btn("刷新",new Rectangle(W-234,12,64,35),RefreshData,false,"F5");
-  Btn("导出明细",new Rectangle(W-160,12,94,35),ExportCsv);
+  Btn("打开目录",new Rectangle(W-470,12,102,35),Browse,false,"Ctrl + O　也可拖入文件夹");
+  Btn("刷新",new Rectangle(W-358,12,64,35),RefreshData,false,"F5");
+  Btn("导出明细",new Rectangle(W-284,12,94,35),ExportCsv);
+  Btn("导出 PDF 报告",new Rectangle(W-180,12,114,35),ExportReport,all.Count>0&&all.All(Report.Ready),"全部包裹完成后导出，包含整个目录的典型照片");
   Btn("?",new Rectangle(W-54,12,38,35),HelpInfo);
   Box(new Rectangle(0,H-30,W,30),panel);
   T("●",new Rectangle(15,H-30,18,30),accent,11);
@@ -242,7 +254,7 @@ partial class Client:Form{
    else T("没有符合条件的事件",new Rectangle(L,60,W-L,H-90),muted,18,false,1);
   }
   if(busy||message!=""){
-   var r=new Rectangle(A,H-138,B-A,43);Box(r,accent,6);T(busy?"正在读取目录…":message,r,bg,14,true,1);
+   var r=new Rectangle(A,H-138,B-A,43);Box(r,accent,6);T(busy?(reporting==null?"正在读取目录…":reportStatus):message,r,bg,14,true,1);
   }
  }
  void DrawList(){
@@ -254,12 +266,13 @@ partial class Client:Form{
   Place(query,new Rectangle(59,119,L-98,22));Btn("×",new Rectangle(L-44,115,25,27),()=>query.Clear(),false,"清空时间或目录名",true);
   int w=(L-36)/2;
   Btn((s.State<0?"全部状态":States[s.State])+" ▾",new Rectangle(14,156,w,31),()=>ShowOptions(States,"全部状态",v=>{s.State=v;Filter();}));
-  Btn((s.Category<0?"全部分类":Cats[s.Category])+" ▾",new Rectangle(22+w,156,w,31),()=>ShowOptions(Cats,"全部分类",v=>{s.Category=v;Filter();}));
+  Btn((s.Category<0?"全部分类":Cats[s.Category])+" ▾",new Rectangle(22+w,156,w,31),()=>ShowOptions(ReasonOrder.Select(k=>Cats[k]).ToArray(),"全部分类",v=>{s.Category=v<0?-1:ReasonOrder[v];Filter();}));
   top=Math.Min(top,Math.Max(0,rows.Count-visible));
   for(int j=0;j<visible&&j+top<rows.Count;j++){
    var d=rows[top+j];int y=198+j*66;var r=new Rectangle(0,y,L,65);
    if(cur==d){Box(r,sel);Box(new Rectangle(0,y,3,65),accent);}
    if(icons.TryGetValue(d,out Bitmap b))DrawPic(b,new Rectangle(11,y+10,46,45),false);
+   if(d.Featured)T("◆",new Rectangle(9,y+2,22,22),gold,15,true);
    string t=d.When();T(t.Length==23?t.Substring(11):d.Id,new Rectangle(65,y+7,L-113,25),cur==d?accent:fg,14,true);
    T((t.Length==23?t.Substring(0,10):t)+"  "+d.Pics.Count+" 张",new Rectangle(65,y+31,L-105,25),muted,12);
    T(States[d.State],new Rectangle(L-53,y+13,49,32),colors[d.State],12,false,1);
@@ -274,7 +287,7 @@ partial class Client:Form{
   Btn("‹",new Rectangle(A,74,29,32),()=>StepEvent(-1),false,"上一件",true,22);
   T(cur.When(),new Rectangle(A+34,72,224,36),fg,16,true);
   Btn("›",new Rectangle(A+250,74,29,32),()=>StepEvent(1),false,"下一件",true,22);
-  Btn("已看 "+cur.Pics.Count(p=>p.Seen)+"/"+cur.Pics.Count,new Rectangle(A+281,75,89,31),()=>{int i=cur.Pics.FindIndex(p=>!p.Seen);if(i>=0)Open(i);},false,"跳至未看图",true,12);
+  T("共 "+cur.Pics.Count+" 张",new Rectangle(A+290,75,78,31),muted,13);
   Btn("多图",new Rectangle(B-128,74,59,32),Grid,!single);
   Btn("单图",new Rectangle(B-63,74,63,32),()=>Open(index),single);
   area=new Rectangle(A,120,w,H-215);
@@ -320,7 +333,7 @@ partial class Client:Form{
   var tag=new Rectangle(r.X+8,r.Y+8,Math.Min(r.Width-56,label.Length*13+12),24);
   Box(tag,i==index&&!single?accent:panel,4);T(label,tag,i==index&&!single?bg:fg,12,true,1);
   var star=new Rectangle(r.Right-35,r.Y+7,28,27);
-  Box(star,panel,4);bool on=p.Star||cur.Cat==2;T(on?"★":"☆",star,on?gold:fg,17,false,1);Hit(star,()=>Star(i),"证据照片");
+  Box(star,panel,4);bool on=p.Name==cur.Typical;T(on?"★":"☆",star,on?gold:fg,17,false,1);Hit(star,()=>Star(i),on?"取消典型照片":"设为本包裹的典型照片");
  }
  void Slider(string label,int x,int y,float value,float max,int id){
   T(label,new Rectangle(x,y,35,28),muted,13);Box(new Rectangle(x+36,y+13,67,3),edge);
@@ -337,15 +350,18 @@ partial class Client:Form{
   T("分析判定",new Rectangle(x,69,105,42),fg,16,true);
   Btn(saveState,new Rectangle(W-143,75,127,31),History,false,"查看历史结论",true,12);
   Box(new Rectangle(R,119,W-R,1),edge);
-  int y=128,step=H>=830?49:38;
-  T("无读分类  *",new Rectangle(x,y,w,26),fg,14,true);y+=32;
-  for(int i=0;i<4;i++){
-   int k=i;var r=new Rectangle(x,y,w,step-6);bool on=cur.Cat==i;
+  bool compact=H<875;
+  int y=128,step=compact?Math.Min(43,35+(H-690)/6):Math.Min(46,35+(H-875)/8);
+  T("包裹无读原因  *   单选",new Rectangle(x,y,w,26),fg,14,true);y+=32;
+  int columns=compact?2:1,cw=(w+6)/columns-6;
+  for(int i=0;i<ReasonOrder.Length;i++){
+   int k=ReasonOrder[i];var r=new Rectangle(x+i%columns*(cw+6),y+i/columns*step,compact&&i==ReasonOrder.Length-1&&i%2==0?w:cw,step-6);bool on=cur.Cat==k;
    Box(r,on?sel:box,5,on?accent:edge);
-   T("  "+new[]{"▥","◩","⊘","?"}[i]+"    "+Cats[i],r,on?accent:fg,14);
+   T((compact?"  ":"  "+new[]{"▥","◩","⊘","?","☀","◫","▧"}[k]+"    ")+Cats[k],r,on?accent:fg,compact?13:14);
    T(on?"●  ":"○  ",r,on?accent:muted,16,false,2);
-   Hit(r,()=>{Edit();cur.Cat=k;});y+=step;
+   Hit(r,()=>{if(cur.Cat!=k){Edit();cur.Cat=k;}},Cats[k]);
   }
+  y+=step*((ReasonOrder.Length+columns-1)/columns);
   y+=H>=830?15:4;
   T("现象标签",new Rectangle(x,y,85,25),fg,14,true);T("可多选",new Rectangle(x+75,y,w-75,25),muted,12);
   y+=30;
@@ -357,14 +373,14 @@ partial class Client:Form{
    col+=tw+5;
   }
   y+=H>=830?49:33;
-  T("证据照片 ("+cur.Pics.Count(p=>p.Star||cur.Cat==2)+")",new Rectangle(x,y,w-105,32),fg,14,true);
-  if(current!=null)Btn(cur.Cat==2?"已关联全部":(current.Star?"★ 移除 ":"☆ 添加 ")+(index+1).ToString("00"),new Rectangle(x+w-105,y,105,31),()=>Star(index),false,"",true);
+  T("典型照片  *   单选",new Rectangle(x,y,w-105,32),fg,14,true);
+  if(current!=null)Btn((current.Name==cur.Typical?"★ 取消 ":"☆ 选用 ")+(index+1).ToString("00"),new Rectangle(x+w-105,y,105,31),()=>Star(index),false,"",true);
   y+=34;
-  var marks=cur.Pics.Select((p,i)=>new{p,i}).Where(a=>a.p.Star||cur.Cat==2).ToList();
-  if(marks.Count==0)T("点击照片右上角的星标添加证据",new Rectangle(x,y,w,29),muted,12);
+  int chosen=cur.Pics.FindIndex(p=>p.Name==cur.Typical);
+  if(chosen<0)T("点击照片右上角的 ☆ 选一张典型照片",new Rectangle(x,y,w,29),muted,12);
   else{
-   int j=0;foreach(var a in marks.Take((w-40)/36)){Btn((a.i+1).ToString("00"),new Rectangle(x+j++*36,y,32,27),()=>Open(a.i),false,a.p.Name);}
-   if(j<marks.Count)Btn("…",new Rectangle(x+j*36,y,34,27),()=>ShowOptions(marks.Select(a=>a.p.Name).ToArray(),null,i=>Open(marks[i].i)));
+   Btn("★  第 "+(chosen+1).ToString("00")+" 张  查看",new Rectangle(x,y,w-123,28),()=>Open(chosen),true,cur.Typical);
+   Btn(cur.Featured?"◆ 已精选":"◇ 选入报告",new Rectangle(x+w-115,y,115,28),ToggleFeatured,cur.Featured,"精简报告中优先展示此包裹的典型照片");
   }
   y+=H>=830?53:35;
   T("分析备注",new Rectangle(x,y,100,28),fg,14,true);
@@ -376,18 +392,18 @@ partial class Client:Form{
   var done=new Rectangle(x+96,H-90,w-96,42);Box(done,accent,6);T("完成并下一件  ›",done,bg,14,true,1);Hit(done,()=>Finish(3),"Enter");
  }
  void DrawStats(){
-  int x=L+48,y=105,w=W-x-48;
+  int x=L+48,y=H<800?72:105,w=W-x-48;
   int done=rows.Count(e=>e.State==3);
   T("统计概览    /    当前筛选范围",new Rectangle(x,y,w,40),fg,21,true);
   y+=54;T(rows.Count+" 个事件     "+rows.Sum(e=>e.Pics.Count)+" 张照片     完成率  "+(rows.Count==0?"暂无数据":((double)done/rows.Count).ToString("P1")),new Rectangle(x,y,w,36),muted,16);
   y+=52;
   for(int i=0;i<4;i++){int k=i;Btn(States[k]+"   "+rows.Count(e=>e.State==k),new Rectangle(x+i*w/4,y,w/4-15,52),()=>{s.State=k;stats=false;Filter();},false,"查看事件",false,16);}
   y+=83;T("无读分类   /   按已完成事件统计",new Rectangle(x,y,w,32),fg,16,true);y+=43;
-  for(int i=0;i<4;i++){
-   int k=i,n=rows.Count(e=>e.State==3&&e.Cat==i);
+  foreach(int k in ReasonOrder){
+   int n=rows.Count(e=>e.State==3&&e.Cat==k);
    Btn(Cats[k],new Rectangle(x,y,148,35),()=>{s.State=3;s.Category=k;stats=false;Filter();},false,"查看事件",true);
    Box(new Rectangle(x+170,y+10,w-349,14),edge);if(n>0)Box(new Rectangle(x+170,y+10,(w-349)*n/done,14),accent);
-   T(n+" 件    "+(done==0?"暂无数据":((double)n/done).ToString("P1")),new Rectangle(x+w-176,y,165,35),fg,15,false,2);y+=47;
+   T(n+" 件    "+(done==0?"暂无数据":((double)n/done).ToString("P1")),new Rectangle(x+w-176,y,165,35),fg,15,false,2);y+=H<800?35:45;
   }
   T("现象标签   /   已完成事件可多选",new Rectangle(x,y,w,33),fg,16,true);y+=40;
   for(int i=0;i<Tags.Length;i++)T(Tags[i]+"    "+rows.Count(e=>e.State==3&&e.Tags.Contains(Tags[i])),new Rectangle(x+i%5*w/5,y+i/5*33,w/5,30),muted,14);
@@ -428,7 +444,7 @@ partial class Client:Form{
    }catch(Exception ex){Warn("导出失败："+ex.Message);}
   }
  }
- void HelpInfo()=>Warn("ScanInsight   1.0    |    本地离线版\n\nCtrl+O 打开目录，Ctrl+L 输入路径，F5 刷新。\n双击照片查看原图，滚轮缩放，拖动平移。单击星标添加证据。\n右键照片配置序号方位，点击文件名填写单图备注。\n时间搜索支持目录名、日期及时间片段。点击已看数量定位未看图。\n点击保存状态查看历史。F11 全屏，Esc 返回。\n默认亮度 145%，还原为 100%。目视清晰不代表成功解码。\n记录位置："+Store.Base);
+ void HelpInfo()=>Warn("ScanInsight   1.8    |    本地离线版\n\nCtrl+O 打开目录，Ctrl+L 输入路径，F5 刷新。\n双击照片查看原图，滚轮缩放，拖动平移。点击 ☆ 选择一张典型照片，再点另一张的 ☆ 即可替换。\n右键照片配置序号方位，点击文件名填写单图备注。\n时间搜索支持目录名、日期及时间片段。在多图页为每件包裹选择一个原因和一张典型照片即可完成。\n点“选入报告”优先展示本件。全目录完成后可导出精简或详细 PDF。点击保存状态查看历史。F11 全屏，Esc 返回。\n默认亮度 145%，还原为 100%。目视清晰不代表成功解码。\n记录位置："+Store.Base);
  protected override void OnMouseDown(MouseEventArgs e){
   base.OnMouseDown(e);if(busy)return;ActiveControl=null;
   var p=PointToClientLogical();var hit=hits.LastOrDefault(h=>h.r.Contains(p));
@@ -456,6 +472,7 @@ partial class Client:Form{
   Invalidate();
  }
  protected override bool ProcessCmdKey(ref Message m,Keys key){
+  if(reporting!=null&&key==Keys.Escape){reporting.Cancel();return true;}
   if(busy)return base.ProcessCmdKey(ref m,key);
   if(key==Keys.Escape){ActiveControl=null;if(stats)stats=false;else if(single)Grid();else if(full)ToggleFull();Invalidate();return true;}
   if(key==Keys.F11){ToggleFull();return true;}
