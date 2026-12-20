@@ -1,0 +1,19 @@
+# Local builds and developer settings
+*.exe
+*.zip
+*.pdb
+*.log
+bin/
+obj/
+.vs/
+
+# Local inspection data and exports
+*.jpg
+*.jpeg
+*.png
+*.csv
+*.json
+
+# Prototype with embedded waybill images and site-specific documents
+/ScanInsight.html
+/ScanInsight-PRD.*
