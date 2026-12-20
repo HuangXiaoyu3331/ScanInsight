@@ -11,6 +11,9 @@ obj/
 *.jpg
 *.jpeg
 *.png
+!/doc/images/ScanInsight-1.7-settings.png
+!/doc/images/ScanInsight-1.8-settings.png
+!/doc/images/ScanInsight-1.8-editor.png
 *.csv
 *.json
 

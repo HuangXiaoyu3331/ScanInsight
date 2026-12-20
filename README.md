@@ -25,4 +25,16 @@
 
 程序使用系统微软雅黑生成可检索的中文 PDF，不需要安装打印机或联网。报告包含真实照片，请妥善保管。
 
-程序只读访问照片，分析记录保存在 `%LOCALAPPDATA%\ScanInsight`。更多操作见[使用说明](使用说明.txt)。示例照片、现场截图和导出结果不随代码分发。
+程序只读访问照片，分析记录保存在 `%LOCALAPPDATA%\ScanInsight`。更多操作见[使用说明](使用说明.txt)。真实面单照片、含现场照片的截图和业务导出结果不随代码分发。
+
+## 项目资料
+
+| 版本 | 资料 | 用途 |
+| --- | --- | --- |
+| V1.8 | [需求文档](doc/ScanInsight-需求文档.md) | 当前业务规则、操作流程、报表口径和验收用例 |
+| V1.8 | [导出设置](doc/images/ScanInsight-1.8-settings.png)、[分类说明](doc/images/ScanInsight-1.8-editor.png) | 查看新版报告设置界面 |
+| V1.7 | [导出设置](doc/images/ScanInsight-1.7-settings.png) | 对照历史界面 |
+| V1.0 | [Word 需求稿](doc/archive/ScanInsight-PRD-v1.0.docx)、[PDF 需求稿](doc/archive/ScanInsight-PRD-v1.0.pdf) | 初始设计与验收范围，已替换现场路径和示例时间 |
+| 早期原型 | [交互原型](doc/archive/ScanInsight-prototype.html) | 下载后用 Edge 或 Chrome 打开。内置示意图，可从本地选择照片目录 |
+
+早期原型采用多张证据照片并要求逐张打开。V1.8 按包裹选择一个原因和一张典型照片，允许直接在九宫格完成判定。开发与验收以 V1.8 需求文档为准。
